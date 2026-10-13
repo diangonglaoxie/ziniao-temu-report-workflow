@@ -1,0 +1,19 @@
+# Local exports and business data
+*.csv
+*.xlsx
+*.xls
+*.zip
+downloads/
+artifacts/
+
+# Credentials and local configuration
+.env
+.env.*
+*.pem
+*.key
+.secrets/
+
+# Runtime and OS files
+*.log
+.DS_Store
+Thumbs.db
