@@ -2,6 +2,8 @@
 
 整理使用 ziniao-cli 从紫鸟浏览器进入 Temu 卖家中心、核验广告报表筛选、下载并校验商品数据报表的可复用流程。
 
+固定入口：[Temu 卖家中心首页](https://seller.kuajingmaihuo.com/)。
+
 ## 文档
 
 - [操作流程与安全红线](docs/紫鸟_Temu_商品广告报表下载流程.md)
