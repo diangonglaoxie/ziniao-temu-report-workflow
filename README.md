@@ -5,6 +5,7 @@
 ## 文档
 
 - [操作流程与安全红线](docs/紫鸟_Temu_商品广告报表下载流程.md)
+- [Temu 登录恢复与批量报表流程](docs/Temu登录恢复与批量报表流程.md)
 - 当前版本：见 [VERSION](VERSION)
 - 版本变更：见 [CHANGELOG.md](CHANGELOG.md)
 
