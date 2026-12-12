@@ -5,6 +5,11 @@
 *.zip
 downloads/
 artifacts/
+active.txt
+before.txt
+after.txt
+feishu-work/
+__pycache__/
 
 # Credentials and local configuration
 .env
