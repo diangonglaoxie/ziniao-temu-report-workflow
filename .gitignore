@@ -12,6 +12,10 @@ artifacts/
 *.pem
 *.key
 .secrets/
+runner/roster.json
+runner/ready.json
+runner/runs/
+runner/live.lock
 
 # Runtime and OS files
 *.log
