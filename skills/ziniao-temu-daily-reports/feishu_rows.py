@@ -41,6 +41,9 @@ def collect(folder, day):
         try:
             it = iter(book.active.values)
             head = next(it)
+            for label in ("SPU ID", "当前区域", "曝光（全域）", "点击（全域）", "净子订单数（全域）",
+                          "净花费", "净申报价销售额（全域）", "子订单数（全域）", "花费"):
+                require(head.count(label) == 1, f"店铺 {shop} 缺少或重复报表列：{label}")
             next(it)  # Temu summary
             count = 0
             for line in it:
@@ -78,6 +81,7 @@ def compare(data, day, active, current):
         cells = line.split()
         require(len(cells) == 9 and cells[0].replace("/", "-") == day, "已有记录须含同日报表日期、店铺 ID、SPUID 和六项数值，空格用 -")
         _, shop, spu, *fields = cells
+        require(shop.isdigit() and spu.isdigit(), "已有记录的店铺 ID 或 SPUID 无法识别，请先复核")
         existing.setdefault(spu, []).append((shop, fields))
     result = {"new": [], "same": [], "review": [], "missing": [], "outside": []}
     for spu, shop in wanted.items():
