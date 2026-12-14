@@ -1,6 +1,6 @@
 # 每日报表运行程序源码
 
-此目录保存 2026-12-12 实际验收并用于定时运行的程序源码快照：`temu_run.py` 负责队列、持久记录、恢复与验收；`ziniao.py` 和 `temu-page.js` 通过紫鸟 CLI 操作并核对页面；`report_files.py` 校验原件；`self_check.py` 提供已有回归检查。
+此目录保存 2026-12-14 登录入口修复版源码。运行 `node runner/check-login.cjs` 可离线复查登录页动作，不操作真实账户。`temu_run.py` 负责队列、持久记录、恢复与验收；`ziniao.py` 和 `temu-page.js` 通过紫鸟 CLI 操作并核对页面；`report_files.py` 校验原件；`self_check.py` 提供已有回归检查。
 
 这是源码快照，不是开箱即用的安装包。实际运行依赖本机 Windows、Python、已授权紫鸟 CLI、Orca、用户确认的本地清单及其来源证据。代码中的本机路径和 Orca 事项引用需按部署环境核对；清单、ready.json、运行目录及凭据不放入仓库。不能用本仓库快照覆盖正在执行的候选或绕过其清单和散列核验。
 

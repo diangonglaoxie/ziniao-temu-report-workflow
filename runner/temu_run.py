@@ -20,7 +20,7 @@ from xml.etree import ElementTree as ET
 from report_files import begin_intent, digest, export_name, read_xlsx, save_export
 from ziniao import BASE, CLI, StepError, ZiNiao, discover_windows, verified_empty_hub, verified_report_home
 
-VERSION = "temu-20261211-r11"
+VERSION = "temu-20261214-login"
 FROZEN = ("README.md", "report_files.py", "roster.json", "self_check.py", "temu-page.js", "temu_run.py", "ziniao.py")
 ORCA = Path("C:/Users/xiehu/AppData/Local/Programs/orca/resources/bin/orca.exe")
 SHANGHAI = timezone(timedelta(hours=8), "Asia/Shanghai")

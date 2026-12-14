@@ -39,6 +39,14 @@
     /短信验证码|图形验证码|完成安全验证|拖动滑块|人机验证|输入验证码|身份验证|安全验证/.test(label);
   const pricePrompt = label => /调价|促销|建议降价|接受新价格|启用折扣|价格保护|申报价变更|降价/.test(label);
   const verification = securityPrompt(path, subtitle);
+  const loginRoute = location.origin === "https://" + HUB && path === "/login";
+  if (loginRoute && (checkingAnchor || action === "seller_reentry_guard" || action === "hub")) {
+    const notice = document.body?.innerText || "";
+    if (verification || /安全验证|验证码验证|滑块验证|请完成验证|请拖动|环境异常|短信验证|身份验证|人机验证|输入验证码/.test(notice))
+      return {state:"captcha_or_security"};
+    if (/账号不匹配|账号异常|密码错误|密码不正确|登录失败|账号已锁定|账号已冻结/.test(notice))
+      return {state:"login_rejected"};
+  }
   const price = pricePrompt(subtitle);
 
   const hubNames = all('[class*="site-main_storeBox__"] [class*="site-main_mallName__"]');
@@ -226,8 +234,8 @@
     const filledPass = one(all('input[type="password"]'));
     const filled = e => !!e && (e.matches(":-webkit-autofill") ||
       (!!e.getAttribute("placeholder") && !e.matches(":placeholder-shown")));
-    return {ready: filled(email) && filled(filledPass), visible: !!email || !!filledPass,
-      emailChoice: one(find("button, a, label, span, div", "邮箱登录")
+    return {ready: filled(email) && filled(filledPass), visible: !!email || !!filledPass, emailVisible: !!email,
+      emailChoice: one(find("button, a, label, span, div, li, [role=tab]", "邮箱登录")
         .filter(e => !Array.from(e.children).some(c => text(c) === "邮箱登录")))};
   };
   const hubReadiness = () => {
@@ -241,18 +249,38 @@
     return {hubState, shop: hubName, switchReady, loginVisible, readyState: document.readyState};
   };
   const legal = /账号使用须知|帐号使用须知/.test(subtitle) && /隐私政策/.test(subtitle);
+  // The seller login prompt can be rendered without a dialog role. Never approve
+  // a generic "agree" button or a prompt left open before this submission.
+  const loginTerms = () => {
+    const buttons = find("button", "同意并登录");
+    if (!buttons.length && !modal) return null;
+    const button = one(buttons);
+    if (!button || (modal && !modal.contains(button))) return reply("login_terms_unconfirmed");
+    const expected = "是否阅读并同意《账号使用须知》《隐私政策》同意并登录不同意";
+    let scope = modal || button.parentElement;
+    for (let depth = 0; scope && depth < 4; depth++, scope = scope.parentElement) {
+      if (text(scope).replace(/\s/g, "") === expected)
+        return reply(click(button) ? "legal_clicked" : "login_terms_unconfirmed");
+      if (modal) break;
+    }
+    return reply("login_terms_unconfirmed");
+  };
   const standard = /授权/.test(subtitle) && /店铺名称|店铺名/.test(subtitle) &&
     /(?:账[号户]|帐号)\s*ID/i.test(subtitle) && /卖家中心|Seller Central/i.test(subtitle) &&
     /共享|分享/.test(subtitle) && !/付款|支付|预算|银行卡|修改广告|促销|第三方/.test(subtitle);
   const ordinaryLogin = () => {
     if (modal) {
-      if (legal && !price && !/授权/.test(subtitle)) {
+      if (legal && !price && !/授权|共享|付款|支付|预算|银行卡|第三方/.test(subtitle)) {
         return reply(click(one(find("button", "同意并登录", modal))) ? "legal_clicked" : "login_terms_unconfirmed");
       }
       return close();
     }
     const l = loginControls();
-    if (l.emailChoice && !l.visible) return reply(click(l.emailChoice) ? "email_requested" : "email_unavailable");
+    if (args.loginAllowed !== true) return reply("login_already_attempted");
+    if (l.emailChoice && !l.emailVisible) {
+      if (args.emailRequested) return reply("login_not_ready");
+      return reply(click(l.emailChoice) ? "email_requested" : "email_unavailable");
+    }
     if (!l.ready) return reply(l.visible ? "prefill_missing" : "login_not_ready");
     return reply(click(one(find("button", "登录"))) ? "login_clicked" : "login_button_unconfirmed");
   };
@@ -341,7 +369,7 @@
   if (action === "seller_reentry_guard") {
     if (verification) return {state:"captcha_or_security"};
     if (adsPermissionDenied(path, subtitle)) return {state:"seller_permission_denied"};
-    if (location.origin !== "https://" + HUB || !["/", "/settle/site-main"].includes(path) ||
+    if (location.origin !== "https://" + HUB || !["/", "/settle/site-main", "/login"].includes(path) ||
         anchorPage !== args.anchorUrl) return {state:"seller_reentry_scope_mismatch"};
     if (modals.length) return reply("seller_reentry_modal_present");
     return reply("seller_reentry_ready", path === "/settle/site-main" ? hubReadiness() : {readyState: document.readyState});
@@ -363,10 +391,34 @@
 
   switch (action) {
     case "hub": {
-      if (host !== HUB) return reply("unexpected_hub");
+      if (location.origin !== "https://" + HUB || !["/", "/settle/site-main", "/login"].includes(path))
+        return {state:"unexpected_hub"};
       if (adsPermissionDenied(path, subtitle)) return reply("seller_permission_denied");
+      if (loginRoute && !hubName) {
+        if (args.loginSubmitted) {
+          const terms = loginTerms();
+          if (terms) return terms;
+        } else if (modal || find("button", "同意并登录").length) {
+          return reply(args.loginAllowed ? "authorization_unconfirmed" : "login_already_attempted");
+        }
+      }
       if (modal && !shopPicker && legal && !hubName && args.loginSubmitted) return ordinaryLogin();
       if (modal && !shopPicker && !hubName) return close();
+      if (loginRoute && !hubName) {
+        if (document.readyState !== "complete" || args.loginRefreshFrom === performance.timeOrigin)
+          return reply("login_not_ready");
+        const form = loginControls();
+        if (args.loginAllowed && !args.emailRequested && args.loginRefreshFrom == null &&
+            (form.emailChoice || form.emailVisible)) {
+          // Refresh only the observed document, retaining Temu's own redirect parameters in the browser.
+          const before = location.href;
+          setTimeout(() => {
+            if (location.href === before && !visibleModals().length && !securityPrompt(path, document.body.innerText))
+              location.reload();
+          }, 50);
+          return reply("login_refresh_requested", {documentStart: performance.timeOrigin});
+        }
+      }
       if (!hubName && loginControls().visible && !args.loginAllowed) return reply("login_already_attempted");
       if (!hubName && (loginControls().visible || loginControls().emailChoice)) return ordinaryLogin();
       const readiness = hubReadiness();
