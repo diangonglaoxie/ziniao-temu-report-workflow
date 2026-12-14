@@ -569,6 +569,45 @@ def empty_management_sample():
             "shop": "", "switchReady": False, "loginVisible": False, "picker": False, "codeSeen": False}
 
 
+def check_login_entry(shop, window, date):
+    from ziniao import LOGIN_URL, anchor_kind
+    target = "same-login-tab"
+    tabs = {target: {"url": LOGIN_URL}}
+    trace = []
+    driver = ZiNiao(shop, window, date, lambda stage, state, evidence: trace.append(state))
+    assert anchor_kind(tabs[target]) == "seller_login"
+    for other in ("http://", "https://other.", "https://untrusted@"):
+        assert anchor_kind({"url": LOGIN_URL.replace("https://", other)}) == "unconfirmed"
+    for suffix in ("/help", "-other", "/challenge"):
+        assert anchor_kind({"url": LOGIN_URL + suffix}) == "unconfirmed"
+    steps = iter(["login_refresh_requested", "login_not_ready", "email_requested", "prefill_missing",
+                  "login_clicked", "legal_clicked", "login_already_attempted", "hub_ready"])
+
+    def simulate(stage, bound, action, **opts):
+        assert bound == target
+        if action in ("seller_anchor_read", "seller_reentry_guard"):
+            assert opts["anchorUrl"] == LOGIN_URL
+            return {"state": "seller_anchor_ready" if action == "seller_anchor_read" else "seller_reentry_ready"}
+        assert action == "hub"
+        assert opts["emailRequested"] == ("email_requested" in trace)
+        assert opts["loginAllowed"] == ("login_clicked" not in trace)
+        assert opts["loginSubmitted"] == ("login_clicked" in trace and "legal_clicked" not in trace)
+        assert opts["loginRefreshFrom"] == (42 if "login_refresh_requested" in trace else None)
+        return {"state": next(steps), "documentStart": 42}
+
+    with (patch.object(driver, "pages", return_value=tabs), patch.object(driver, "page", side_effect=simulate),
+          patch.object(driver, "visit_seller_url", side_effect=AssertionError("unexpected navigation")),
+          patch("ziniao.time", FakeClock())):
+        selected, _ = driver.seller_anchor("open_window", tabs, set(), "initial")
+        assert selected == target
+        driver.visit_home(selected)
+        result = driver.login_read(selected, "seller_home", "hub", "hub_ready")
+    assert result["state"] == "hub_ready"
+    assert all(trace.count(state) == 1 for state in
+               ("login_refresh_requested", "email_requested", "login_clicked", "legal_clicked"))
+    return {"case": "seller-login-same-tab", "passed": True, "trace": trace}
+
+
 def check_stalled_hub(shop, window, date):
     stage, target = "seller_home", "verified-management-target"
     loaded = dict(empty_management_sample(), state="hub_ready", hubState="hub_ready",
@@ -1013,6 +1052,7 @@ def check_cases(run_id, candidate):
     cases.append(check_dedicated_reset(subject10, windows["10"], runner.previous_day()))
     cases.append(check_dedicated_reset_budget(run_id, candidate, roster, raw, subject10, excluded))
     cases.append(check_stalled_hub(local, windows["3"], runner.previous_day()))
+    cases.append(check_login_entry(local, windows["3"], runner.previous_day()))
     cases.append(check_new_us_read(subject10, windows["10"], runner.previous_day()))
     cases.append(check_report_route(subject10, windows["10"], runner.previous_day()))
     cases.append(check_deferred(run_id, candidate, roster, raw, queue, excluded))

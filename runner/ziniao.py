@@ -17,6 +17,7 @@ ADS_REPORT_ROUTE = ADS + "/data-report.html"
 ADS_INDEX_URL = "https://" + ADS_INDEX_ROUTE
 ADS_REPORT_URL = "https://" + ADS_REPORT_ROUTE
 HOME_URL = "https://" + HUB + "/"
+LOGIN_URL = HOME_URL + "login"
 SHOP_HUB_ROUTE = HUB + "/settle/site-main"
 SHOP_HUB_URL = "https://" + SHOP_HUB_ROUTE
 PAGE_LIST = '.data.pages | map({targetId,url:(.url | split("?") | .[0] | split("#") | .[0])})'
@@ -48,6 +49,8 @@ def anchor_kind(row):
     url = row.get("url")
     if url in FIXED_SELLER_URLS:
         return "seller_center"
+    if url == LOGIN_URL:
+        return "seller_login"
     if url == "about:blank":
         return "blank_startup"
     if url in SELLER_LAUNCH_URLS:
@@ -269,7 +272,7 @@ class ZiNiao:
                 raise StepError(stage, "seller_anchor_scope_unconfirmed", "已检查的入口离开可核验的卖家中心范围")
             choices = {
                 target: kind
-                for kind in ("seller_center", "blank_startup", "temu_startup")
+                for kind in ("seller_center", "seller_login", "blank_startup", "temu_startup")
                 for target, row in tabs.items()
                 if target not in previous_targets and target not in self.unreadable_anchors and anchor_kind(row) == kind
             }
@@ -533,7 +536,7 @@ class ZiNiao:
         url = current.get("url")
         if anchor_kind(current) == "unconfirmed":
             raise StepError(stage, "seller_reentry_scope_mismatch", "本次所选标签已离开可核验的卖家中心入口")
-        fixed = url in FIXED_SELLER_URLS
+        fixed = url in FIXED_SELLER_URLS or url == LOGIN_URL
         action = "seller_reentry_guard" if fixed else "seller_anchor_read"
         guard = self.page(stage, target, action, read=True, recovery=True, anchorUrl=url)
         self.mark(stage, "seller_entry_read", target=target, purpose=purpose, page=guard)
@@ -550,6 +553,9 @@ class ZiNiao:
     def visit_home(self, target, *, allow_reentry=True):
         stage = "seller_home"
         entry, guard = self.read_seller_entry(stage, target, "before_navigation")
+        if entry == LOGIN_URL:
+            self.mark(stage, "seller_login_entry", target=target)
+            return
         if entry == SHOP_HUB_URL:
             state = ("already_at_seller_management" if guard.get("hubState") == "hub_ready"
                      else "seller_management_readiness_pending")
@@ -565,6 +571,9 @@ class ZiNiao:
                         raise
                     self.mark(stage, "in_place_navigation_interrupted", target=target, error=exc.record())
                     actual, _ = self.read_seller_entry(stage, target, "after_navigation_timeout")
+                    if actual == LOGIN_URL:
+                        self.mark(stage, "seller_login_entry", target=target)
+                        return
                     if actual in {url, SHOP_HUB_URL}:
                         self.mark(stage, "navigation_recovered_by_read", target=target, confirmedRoute=actual)
                         if actual == SHOP_HUB_URL:
@@ -579,6 +588,9 @@ class ZiNiao:
 
     def refresh_stalled_hub(self, stage, target):
         route, guard = self.read_seller_entry(stage, target, "before_hub_refresh")
+        if route == LOGIN_URL:
+            self.mark(stage, "seller_login_entry", target=target)
+            return
         if route != SHOP_HUB_URL:
             raise StepError(stage, "seller_hub_refresh_scope_unconfirmed", "刷新前原标签已离开固定管理页")
         if guard.get("hubState") == "hub_ready" or guard.get("loginVisible") is True:
@@ -595,7 +607,7 @@ class ZiNiao:
                 raise
             self.mark(stage, "seller_hub_refresh_interrupted", target=target, error=exc.record())
         route, after = self.read_seller_entry(stage, target, "after_hub_refresh")
-        if route != SHOP_HUB_URL:
+        if route not in {SHOP_HUB_URL, LOGIN_URL}:
             raise StepError(stage, "seller_hub_refresh_scope_unconfirmed", "刷新后原标签未确认仍在固定管理页")
         self.mark(stage, "seller_hub_refresh_checked", target=target, page=after)
 
@@ -645,6 +657,9 @@ class ZiNiao:
         deadline = initial + 16
         last = None
         hub_rechecked = False
+        refreshed_document = None
+        email_requested = False
+        returned_home = False
         while True:
             if time.monotonic() >= deadline:
                 if (action != "hub" or hub_rechecked or submitted or terms_sent or auth_submits
@@ -655,6 +670,7 @@ class ZiNiao:
                 deadline = time.monotonic() + 16
             try:
                 page = self.page(stage, target, action, loginAllowed=not submitted,
+                                 loginRefreshFrom=refreshed_document, emailRequested=email_requested,
                                  loginSubmitted=submitted and not terms_sent,
                                  authorizationAllowed=auth_submits < auth_submit_limit,
                                  switchAllowed=regional and not switch_sent)
@@ -693,15 +709,37 @@ class ZiNiao:
                     raise StepError(stage, "us_switch_scope_unconfirmed", "本次进入的普通切店已提交过", observations=page)
                 switch_sent = True
                 self.mark(stage, state, target=target, page=page)
+            elif state == "login_refresh_requested":
+                origin = page.get("documentStart")
+                if (action != "hub" or refreshed_document is not None or submitted or email_requested
+                        or not isinstance(origin, (int, float)) or origin <= 0):
+                    raise state_failure(stage, page)
+                refreshed_document = origin
+                self.mark(stage, state, target=target)
+                initial = time.monotonic()
+                deadline = initial + 20
+            elif state == "email_requested":
+                if email_requested or submitted:
+                    raise state_failure(stage, page)
+                email_requested = True
+                initial = time.monotonic()
+                self.mark(stage, state, target=target)
+            elif (action == "hub" and state == "hub_controls_loading" and submitted
+                  and not returned_home and page.get("route") == HUB + "/"
+                  and page.get("readyState") == "complete" and page.get("loginVisible") is False):
+                returned_home = True
+                self.visit_home(target, allow_reentry=False)
             elif state == "login_clicked":
                 submitted = True
+                self.mark(stage, state, target=target)
             elif state == "legal_clicked":
                 terms_sent = True
+                self.mark(stage, state, target=target)
             elif state == "authorization_clicked":
                 auth_submits += 1
                 if auth_submits > auth_submit_limit:
                     raise StepError(stage, "authorization_result_unconfirmed", "授权对话框未正常过渡到下一页面", observations=page)
-            elif state in {"hub_loading", "hub_controls_loading", "regional_loading", "ads_loading", "email_requested",
+            elif state in {"hub_loading", "hub_controls_loading", "regional_loading", "ads_loading",
                            "closed_modal_x", "authorization_checked", "authorization_waiting",
                            "login_not_ready", "login_already_attempted", "us_switch_waiting"}:
                 pass
